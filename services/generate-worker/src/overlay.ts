@@ -2,6 +2,7 @@ import sharp from "sharp";
 
 // Post-production text compositor. Banana renders text-free images;
 // this draws crisp typography onto reserved zones via sharp + SVG.
+// All text auto-shrinks to fit its zone — no clipping.
 
 type Layout = "none" | "band-top" | "band-bottom" | "grid-2x2" | "strip-3" | "strip-bottom" | "left-panel";
 
@@ -23,11 +24,36 @@ const SLOT_LAYOUT: Record<string, Layout> = {
   aplus_brand_trust: "left-panel"
 };
 
+const FONT = "DejaVu Sans, Liberation Sans, sans-serif";
+const CHAR_RATIO = 0.56; // approx glyph width / font size for DejaVu Sans
+
 function xmlEscape(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 
-// overlay_text comes as: "none" | string | {headline,subheadline} | {left,right} | {headline,body}
+function approxWidth(text: string, size: number): number {
+  return text.length * size * CHAR_RATIO;
+}
+
+// Shrink font until text fits maxWidth (down to minSize).
+function fitFont(text: string, maxWidth: number, startSize: number, minSize: number): number {
+  let size = startSize;
+  while (size > minSize && approxWidth(text, size) > maxWidth) size -= 1;
+  return Math.max(size, minSize);
+}
+
+function wrap(text: string, maxChars: number): string[] {
+  const words = text.split(/\s+/);
+  const lines: string[] = [];
+  let cur = "";
+  for (const word of words) {
+    if ((cur + " " + word).trim().length > maxChars && cur) { lines.push(cur); cur = word; }
+    else cur = (cur + " " + word).trim();
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
 function extractLines(raw: unknown): { headline: string; sub: string; labels: string[] } {
   if (!raw || raw === "none") return { headline: "", sub: "", labels: [] };
   if (typeof raw === "string") {
@@ -44,86 +70,91 @@ function extractLines(raw: unknown): { headline: string; sub: string; labels: st
   return { headline: String(raw), sub: "", labels: [String(raw)] };
 }
 
-function wrap(text: string, maxChars: number): string[] {
-  const words = text.split(/\s+/);
-  const lines: string[] = [];
-  let cur = "";
-  for (const word of words) {
-    if ((cur + " " + word).trim().length > maxChars && cur) { lines.push(cur); cur = word; }
-    else cur = (cur + " " + word).trim();
-  }
-  if (cur) lines.push(cur);
-  return lines;
-}
-
-const FONT = "DejaVu Sans, Liberation Sans, sans-serif";
-
-function textTag(x: number, y: number, size: number, weight: string, fill: string, anchor: string, content: string): string {
+function txt(x: number, y: number, size: number, weight: string, fill: string, anchor: string, content: string): string {
   return `<text x="${x}" y="${y}" font-family="${FONT}" font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="${anchor}">${xmlEscape(content)}</text>`;
 }
 
 function buildSvg(W: number, H: number, layout: Layout, lines: { headline: string; sub: string; labels: string[] }): string {
   const parts: string[] = [];
   const accent = "#ff5a3c";
+  const padX = Math.round(W * 0.035);
 
   if (layout === "band-top" || layout === "band-bottom") {
     const headline = lines.headline || lines.labels[0] || "";
     if (!headline) return "";
-    const bandH = Math.round(H * 0.16);
+    const bandH = Math.round(H * 0.17);
     const y0 = layout === "band-top" ? 0 : H - bandH;
-    const fs = Math.round(W * 0.045);
-    const wrapped = wrap(headline, Math.floor(W / (fs * 0.55)));
-    parts.push(`<rect x="0" y="${y0}" width="${W}" height="${bandH}" fill="#0b0d12" opacity="0.72"/>`);
-    wrapped.slice(0, 2).forEach((ln, i) => {
-      parts.push(textTag(W / 2, y0 + bandH / 2 + fs * 0.35 + (i - (wrapped.length - 1) / 2) * fs * 1.15, fs, "700", "#ffffff", "middle", ln));
+    const maxW = W - padX * 2;
+    let fs = Math.round(W * 0.05);
+    const wrapped = wrap(headline, Math.max(8, Math.floor(maxW / (fs * CHAR_RATIO)))).slice(0, 2);
+    const widest = Math.max(...wrapped.map((l) => approxWidth(l, fs)));
+    if (widest > maxW) fs = Math.floor(fs * (maxW / widest));
+    parts.push(`<rect x="0" y="${y0}" width="${W}" height="${bandH}" fill="#0b0d12" opacity="0.74"/>`);
+    parts.push(`<rect x="0" y="${layout === "band-top" ? bandH - 4 : y0}" width="${W}" height="4" fill="${accent}"/>`);
+    wrapped.forEach((ln, i) => {
+      parts.push(txt(W / 2, y0 + bandH / 2 + fs * 0.34 + (i - (wrapped.length - 1) / 2) * fs * 1.15, fs, "700", "#ffffff", "middle", ln));
     });
   } else if (layout === "strip-bottom") {
     const labels = lines.labels.length ? lines.labels : (lines.headline ? [lines.headline] : []);
     if (!labels.length) return "";
-    const bandH = Math.round(H * 0.13);
-    const fs = Math.round(W * 0.026);
-    parts.push(`<rect x="0" y="${H - bandH}" width="${W}" height="${bandH}" fill="#0b0d12" opacity="0.78"/>`);
+    const bandH = Math.round(H * 0.15);
+    parts.push(`<rect x="0" y="${H - bandH}" width="${W}" height="${bandH}" fill="#0b0d12" opacity="0.80"/>`);
     parts.push(`<rect x="0" y="${H - bandH}" width="${W}" height="4" fill="${accent}"/>`);
-    const joined = labels.join("    •    ");
-    const wrapped = wrap(joined, Math.floor(W / (fs * 0.52)));
-    wrapped.slice(0, 2).forEach((ln, i) => {
-      parts.push(textTag(W / 2, H - bandH / 2 + fs * 0.35 + (i - (wrapped.length - 1) / 2) * fs * 1.15, fs, "600", "#ffffff", "middle", ln));
-    });
+    const cy = H - bandH / 2;
+    if (labels.length === 1) {
+      const fs = fitFont(labels[0]!, W - padX * 2, Math.round(H * 0.05), Math.round(H * 0.022));
+      parts.push(txt(W / 2, cy + fs * 0.34, fs, "700", "#ffffff", "middle", labels[0]!));
+    } else {
+      // distribute labels into equal columns — each shrinks to fit its column
+      const n = Math.min(labels.length, 6);
+      const colW = W / n;
+      for (let i = 0; i < n; i++) {
+        const label = labels[i]!;
+        const fs = fitFont(label, colW * 0.88, Math.round(H * 0.034), Math.round(H * 0.016));
+        const cx = colW * i + colW / 2;
+        if (i > 0) parts.push(`<rect x="${colW * i}" y="${H - bandH + bandH * 0.22}" width="2" height="${bandH * 0.56}" fill="#ffffff" opacity="0.25"/>`);
+        parts.push(txt(cx, cy + fs * 0.34, fs, "600", "#ffffff", "middle", label));
+      }
+    }
   } else if (layout === "strip-3" || layout === "grid-2x2") {
     const labels = lines.labels.slice(0, layout === "strip-3" ? 3 : 4);
     if (!labels.length) return "";
     const cols = layout === "strip-3" ? 3 : 2;
     const rows = layout === "strip-3" ? 1 : 2;
-    const fs = Math.round(W * 0.028);
     labels.forEach((label, idx) => {
       const c = idx % cols;
       const r = Math.floor(idx / cols);
       const cellW = W / cols;
       const cellH = H / rows;
       const cx = c * cellW + cellW / 2;
-      const cy = (r + 1) * cellH - cellH * 0.08;
-      const chipW = Math.min(cellW * 0.86, label.length * fs * 0.62 + fs * 1.4);
-      const chipH = fs * 1.9;
-      parts.push(`<rect x="${cx - chipW / 2}" y="${cy - chipH}" width="${chipW}" height="${chipH}" rx="${chipH / 2}" fill="#0b0d12" opacity="0.82"/>`);
-      parts.push(textTag(cx, cy - chipH / 2 + fs * 0.35, fs, "700", "#ffffff", "middle", label));
+      const cy = (r + 1) * cellH - cellH * 0.07;
+      const maxChipW = cellW * 0.88;
+      const fs = fitFont(label, maxChipW - W * 0.03, Math.round(W * 0.03), Math.round(W * 0.014));
+      const chipW = Math.min(maxChipW, approxWidth(label, fs) + fs * 1.6);
+      const chipH = fs * 2.0;
+      parts.push(`<rect x="${cx - chipW / 2}" y="${cy - chipH}" width="${chipW}" height="${chipH}" rx="${chipH / 2}" fill="#0b0d12" opacity="0.84"/>`);
+      parts.push(txt(cx, cy - chipH / 2 + fs * 0.34, fs, "700", "#ffffff", "middle", label));
     });
   } else if (layout === "left-panel") {
     const headline = lines.headline || lines.labels[0] || "";
-    const sub = lines.sub || "";
+    const sub = lines.sub && lines.sub !== headline ? lines.sub : "";
     if (!headline && !sub) return "";
-    const panelW = Math.round(W * 0.42);
-    parts.push(`<rect x="0" y="0" width="${panelW}" height="${H}" fill="#0b0d12" opacity="0.74"/>`);
+    const panelW = Math.round(W * 0.44);
+    const innerW = panelW - padX * 2;
+    parts.push(`<rect x="0" y="0" width="${panelW}" height="${H}" fill="#0b0d12" opacity="0.76"/>`);
     parts.push(`<rect x="${panelW - 5}" y="0" width="5" height="${H}" fill="${accent}"/>`);
-    const fsH = Math.round(H * 0.10);
-    const fsS = Math.round(H * 0.055);
-    const padX = Math.round(W * 0.04);
-    const hWrapped = wrap(headline, Math.floor((panelW - padX * 2) / (fsH * 0.55)));
-    let y = H / 2 - (hWrapped.length * fsH * 1.1) / 2;
-    hWrapped.slice(0, 3).forEach((ln) => { y += fsH; parts.push(textTag(padX, y, fsH, "800", "#ffffff", "start", ln)); });
-    if (sub) {
-      const sWrapped = wrap(sub, Math.floor((panelW - padX * 2) / (fsS * 0.55)));
-      y += fsS * 0.6;
-      sWrapped.slice(0, 4).forEach((ln) => { y += fsS * 1.2; parts.push(textTag(padX, y, fsS, "400", "#c8c8d0", "start", ln)); });
+    let fsH = Math.round(H * 0.11);
+    let hWrapped = wrap(headline, Math.max(6, Math.floor(innerW / (fsH * CHAR_RATIO)))).slice(0, 3);
+    let widest = Math.max(...hWrapped.map((l) => approxWidth(l, fsH)), 1);
+    if (widest > innerW) { fsH = Math.floor(fsH * (innerW / widest)); }
+    const fsS = Math.round(fsH * 0.5);
+    const sWrapped = sub ? wrap(sub, Math.max(8, Math.floor(innerW / (fsS * CHAR_RATIO)))).slice(0, 4) : [];
+    const totalH = hWrapped.length * fsH * 1.12 + (sWrapped.length ? fsS * 0.8 + sWrapped.length * fsS * 1.25 : 0);
+    let y = H / 2 - totalH / 2;
+    hWrapped.forEach((ln) => { y += fsH; parts.push(txt(padX, y, fsH, "800", "#ffffff", "start", ln)); y += fsH * 0.12; });
+    if (sWrapped.length) {
+      y += fsS * 0.8;
+      sWrapped.forEach((ln) => { y += fsS * 1.25; parts.push(txt(padX, y, fsS, "400", "#c8c8d0", "start", ln)); });
     }
   }
 

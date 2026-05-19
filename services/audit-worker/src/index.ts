@@ -31,9 +31,13 @@ async function visionAudit(file_path: string, slot: string, prompt: string | nul
 - Background MUST be pure white RGB(255,255,255). Off-white/gray/gradient = FAIL.
 - Product occupies >=85% of frame, fully in-frame, not cropped.
 - ZERO text, ZERO badges, ZERO non-product logos, ZERO props, ZERO people, ZERO packaging.`;
-  const secondaryRules = `This is a SECONDARY gallery image. Text/infographic/lifestyle/props allowed, but:
-- Must accurately represent the product (no exaggerated size/color/capability).
+  const secondaryRules = `This is a SECONDARY image. It has had overlay text composited in post-production — that text is INTENTIONAL and EXPECTED. Do NOT fail the image for containing overlay text. Judge instead:
+- Is the composited text legible, fully inside the frame, not clipped or cut off?
+- Does the photographed product accurately represent the real product (no exaggerated size/color/capability)?
 - No competitor brands, no QR codes, no URLs/phone/email, no star ratings, no review screenshots, no pricing/discount, no fake awards.`;
+  // The generation prompt instructed the image model to render no text (Banana cannot
+  // spell). Strip that instruction so the auditor does not flag the intentional overlay.
+  const cleanIntent = (prompt ?? "n/a").replace(/CRITICAL: render absolutely NO text[\s\S]*$/i, "").trim();
 
   try {
     const buf = await readFile(join(IMAGES_DIR, file_path));
@@ -45,7 +49,7 @@ async function visionAudit(file_path: string, slot: string, prompt: string | nul
         role: "user",
         content: [
           { type: "image", source: { type: "base64", media_type: "image/png", data: b64 } },
-          { type: "text", text: `You audit an Amazon product gallery image for slot "${slot}". Intent: ${prompt ?? "n/a"}.\n${isHero ? heroRules : secondaryRules}\n\nReturn JSON only:\n{"vision_qa":{"passed":bool,"score":0..1,"reason":"short"},"amazon_compliance":{"passed":bool,"score":0..1,"reason":"short"}}` }
+          { type: "text", text: `You audit an Amazon product image for slot "${slot}". Scene intent: ${cleanIntent}.\n${isHero ? heroRules : secondaryRules}\n\nReturn JSON only:\n{"vision_qa":{"passed":bool,"score":0..1,"reason":"short"},"amazon_compliance":{"passed":bool,"score":0..1,"reason":"short"}}` }
         ]
       }]
     });
