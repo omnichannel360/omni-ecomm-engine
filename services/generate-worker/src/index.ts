@@ -69,10 +69,17 @@ async function genOneSlot(args: { sku_id: string; slot: Slot; prompts: PromptIte
     const out = await bananaGenerate(prompt, refForSlot, negative);
     if (out?.data) {
       let buf = Buffer.from(out.data, "base64");
-      // Banana ignores aspect ratio — normalize to the exact target canvas so
-      // overlay text never clips and the review card shows the whole image.
-      try { buf = await sharp(buf).resize(w, h, { fit: "cover", position: "centre" }).png().toBuffer(); }
-      catch (e) { console.error(`[resize] ${slot}:`, e instanceof Error ? e.message : e); }
+      // Banana ignores aspect ratio — normalize to the exact target canvas.
+      // White-bg slots (hero, dimensions) must keep the WHOLE product in-frame:
+      // pad with white (Amazon-compliant) instead of cropping. Other slots crop.
+      const whiteBg = slot === "hero" || slot === "dimensions";
+      try {
+        buf = await sharp(buf)
+          .resize(w, h, whiteBg
+            ? { fit: "contain", background: { r: 255, g: 255, b: 255, alpha: 1 } }
+            : { fit: "cover", position: "centre" })
+          .png().toBuffer();
+      } catch (e) { console.error(`[resize] ${slot}:`, e instanceof Error ? e.message : e); }
       // Composite crisp typography onto the text-free Banana image.
       try { buf = await applyOverlay(buf, slot, p?.overlay_text); }
       catch (e) { console.error(`[overlay] ${slot}:`, e instanceof Error ? e.message : e); }
