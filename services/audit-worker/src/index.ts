@@ -91,6 +91,11 @@ const w = new Worker(
     const { data: imgs } = await supa.from("generated_images").select("id, slot, file_path, prompt").eq("sku_id", sku_id);
     const list = (imgs ?? []) as Array<{ id: string; slot: string; file_path: string | null; prompt: string | null }>;
 
+    // Clear prior audit rows for this SKU's images — re-audit is a clean slate.
+    if (list.length) {
+      await supa.from("audit_results").delete().in("image_id", list.map((i) => i.id));
+    }
+
     let allPassed = true;
     let flagged = 0;
     for (const img of list) {
