@@ -30,7 +30,8 @@ async function visionAudit(file_path: string, slot: string, prompt: string | nul
   const heroRules = `This is the HERO / main image. Amazon HARD rules:
 - Background MUST be pure white RGB(255,255,255). Off-white/gray/gradient = FAIL.
 - Product occupies >=85% of frame, fully in-frame, not cropped.
-- ZERO text, ZERO badges, ZERO non-product logos, ZERO props, ZERO people, ZERO packaging.`;
+- ZERO ADDED text, ZERO promotional badges, ZERO props, ZERO people, ZERO packaging.
+- ALLOWED and must NOT be flagged: the product's OWN brand logo or branding physically part of the product itself (e.g. a laptop lid or bezel logo, a logo molded or printed on the item, a brand mark on a label). Only ADDED/overlaid marketing text and THIRD-PARTY logos fail.`;
   const secondaryRules = `This is a SECONDARY image. It has had overlay text composited in post-production — that text is INTENTIONAL and EXPECTED. Do NOT fail the image for containing overlay text. Judge instead:
 - Is the composited text legible, fully inside the frame, not clipped or cut off?
 - Does the photographed product accurately represent the real product (no exaggerated size/color/capability)?

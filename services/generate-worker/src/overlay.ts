@@ -141,20 +141,34 @@ function buildSvg(W: number, H: number, layout: Layout, lines: { headline: strin
     if (!headline && !sub) return "";
     const panelW = Math.round(W * 0.44);
     const innerW = panelW - padX * 2;
-    parts.push(`<rect x="0" y="0" width="${panelW}" height="${H}" fill="#0b0d12" opacity="0.76"/>`);
-    parts.push(`<rect x="${panelW - 5}" y="0" width="5" height="${H}" fill="${accent}"/>`);
-    let fsH = Math.round(H * 0.11);
-    let hWrapped = wrap(headline, Math.max(6, Math.floor(innerW / (fsH * CHAR_RATIO)))).slice(0, 3);
-    let widest = Math.max(...hWrapped.map((l) => approxWidth(l, fsH)), 1);
-    if (widest > innerW) { fsH = Math.floor(fsH * (innerW / widest)); }
-    const fsS = Math.round(fsH * 0.5);
-    const sWrapped = sub ? wrap(sub, Math.max(8, Math.floor(innerW / (fsS * CHAR_RATIO)))).slice(0, 4) : [];
-    const totalH = hWrapped.length * fsH * 1.12 + (sWrapped.length ? fsS * 0.8 + sWrapped.length * fsS * 1.25 : 0);
-    let y = H / 2 - totalH / 2;
-    hWrapped.forEach((ln) => { y += fsH; parts.push(txt(padX, y, fsH, "800", "#ffffff", "start", ln)); y += fsH * 0.12; });
+    const maxTextH = H * 0.86; // text must fit inside this — shrink until it does
+    parts.push(`<rect x="0" y="0" width="${panelW}" height="${H}" fill="#0b0d12" opacity="0.78"/>`);
+    // subtle accent: short underline beneath headline only, not a full-height line
+    let fsH = Math.round(H * 0.105);
+    let fsS = 0;
+    let hWrapped: string[] = [];
+    let sWrapped: string[] = [];
+    // shrink loop — guarantees headline + body fit the panel vertically with no truncation
+    for (let attempt = 0; attempt < 40; attempt++) {
+      hWrapped = wrap(headline, Math.max(5, Math.floor(innerW / (fsH * CHAR_RATIO))));
+      const widest = Math.max(...hWrapped.map((l) => approxWidth(l, fsH)), 1);
+      const fH = widest > innerW ? Math.floor(fsH * (innerW / widest)) : fsH;
+      fsS = Math.round(fH * 0.46);
+      sWrapped = sub ? wrap(sub, Math.max(8, Math.floor(innerW / (fsS * CHAR_RATIO)))) : [];
+      const totalH = hWrapped.length * fH * 1.16 + (sWrapped.length ? fH * 0.5 + sWrapped.length * fsS * 1.3 : 0);
+      if (totalH <= maxTextH || fsH <= Math.round(H * 0.03)) { fsH = fH; break; }
+      fsH -= 2;
+    }
+    const accentY = padX;
+    const totalH = hWrapped.length * fsH * 1.16 + (sWrapped.length ? fsH * 0.5 + sWrapped.length * fsS * 1.3 : 0);
+    let y = Math.max(accentY + fsH, H / 2 - totalH / 2);
+    const headTop = y;
+    hWrapped.forEach((ln) => { y += fsH; parts.push(txt(padX, y, fsH, "800", "#ffffff", "start", ln)); y += fsH * 0.16; });
+    parts.push(`<rect x="${padX}" y="${y + fsH * 0.1}" width="${Math.min(innerW * 0.4, fsH * 2.6)}" height="${Math.max(3, Math.round(H * 0.005))}" fill="${accent}"/>`);
+    void headTop;
     if (sWrapped.length) {
-      y += fsS * 0.8;
-      sWrapped.forEach((ln) => { y += fsS * 1.25; parts.push(txt(padX, y, fsS, "400", "#c8c8d0", "start", ln)); });
+      y += fsH * 0.5;
+      sWrapped.forEach((ln) => { y += fsS * 1.3; parts.push(txt(padX, y, fsS, "400", "#c8c8d0", "start", ln)); });
     }
   }
 
