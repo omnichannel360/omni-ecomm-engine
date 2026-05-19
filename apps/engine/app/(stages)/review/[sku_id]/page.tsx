@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { supa } from "@/lib/supabase";
 import { sendToClient, savePrompts, regenerateAll, regenerateSlot } from "./actions";
+import { ImageZoom } from "./ImageZoom";
 
 export const dynamic = "force-dynamic";
 
@@ -40,11 +41,17 @@ function SlotCard({ sku, slot, label, prompts, imgs, auditByImg, isGenerating }:
   const compliance = audits.find((a) => a.check_name === "amazon_compliance");
   const p = prompts.find((x) => x.slot === slot);
   const ov = overlayText(p?.overlay_text);
+  const dimMatch = (p?.dimensions ?? "").match(/(\d+)\s*x\s*(\d+)/i);
+  const ratio = dimMatch ? `${dimMatch[1]}/${dimMatch[2]}` : (img?.width && img?.height ? `${img.width}/${img.height}` : "1/1");
   return (
     <div style={{ background: "#0e1118", border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden", display: "flex", flexDirection: "column" }}>
-      <div style={{ aspectRatio: "1/1", background: "#000", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        {img?.file_path ? (<img src={`/api/images/${sku.id}/${slot}`} alt={slot} style={{ width: "100%", height: "100%", objectFit: "cover" }} />) : (<span style={{ color: "var(--muted)", fontSize: 12 }}>{img?.fallback_reason ?? "no image"}</span>)}
-      </div>
+      {img?.file_path ? (
+        <ImageZoom src={`/api/images/${sku.id}/${slot}`} alt={slot} ratio={ratio} />
+      ) : (
+        <div style={{ aspectRatio: "1/1", background: "#000", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <span style={{ color: "var(--muted)", fontSize: 12 }}>{img?.fallback_reason ?? "no image"}</span>
+        </div>
+      )}
       <div style={{ padding: 12 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ fontSize: 12, fontWeight: 700 }}>{label}</div>
