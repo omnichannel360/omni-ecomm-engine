@@ -32,11 +32,16 @@ type PromptItem = {
   negative_prompt?: string; overlay_text?: unknown; dimensions?: string; compliance_check?: string;
 };
 
-const DEFAULT_NEGATIVE = "any text, letters, words, numbers, captions, labels, typography, callout text, UI text, on-screen text, watermark, QR code, URL, phone number, email, competitor logo, fake award, star rating, customer review screenshot, pricing, discount badge, blur, low resolution, deformed product, extra products, distorted proportions, em dash";
+const DEFAULT_NEGATIVE = "any text, letters, words, numbers, captions, labels, typography, callout text, UI text, on-screen text, watermark, QR code, URL, phone number, email, competitor logo, fake award, star rating, customer review screenshot, pricing, discount badge, blur, low resolution, deformed product, extra products, distorted proportions, em dash, "
+  // anti-AI-artifact negatives
+  + "AI-generated look, AI art, uncanny valley, distorted face, deformed face, blurred face, smeared facial features, melted face, asymmetric eyes, mangled mouth, malformed hands, extra fingers, missing fingers, fused fingers, melted hands, warped wrist, plastic skin, waxy skin, overly smooth skin, airbrushed skin, off-angle perspective, impossible geometry, warped laptop, bent screen, deformed product geometry, garbled background objects, surreal artifacts, glitch, double image, ghosting, floating limbs, disconnected body parts, unrealistic proportions, mannequin look, CGI render, 3D render look, oversaturated, HDR halo";
 
 // Banana cannot render legible text — diffusion models garble it. Force text-free
 // images; crisp typography is composited afterwards by overlay.ts.
 const TEXT_FREE_SUFFIX = " CRITICAL: render absolutely NO text, NO letters, NO numbers, NO labels, NO callout text, NO UI text, NO captions, NO typography anywhere in the image. Any product screen shows a simple abstract wallpaper with no readable text. Render ALL product surfaces clean and smooth — do NOT render any brand lettering, model names, or logo text ON the product itself; if the product has a logo, render that area as a clean unmarked surface, never as garbled or invented letters. Leave clean low-contrast negative space where overlay text will be added in post-production.";
+
+// Anti-AI-artifact directive — forces authentic photography, kills the "AI look".
+const REALISM_SUFFIX = " Shot on a professional full-frame DSLR with a prime lens, authentic editorial commercial photograph indistinguishable from a real photo. Any people have REAL natural faces with correct symmetric anatomy, sharp realistic features, and natural skin texture with visible pores (never waxy, plastic, or airbrushed); hands are anatomically correct with exactly five fingers. Correct real-world perspective and proportions, no warping, no distortion. Background objects are coherent and realistic. NOT AI-generated, NOT CGI, NOT a 3D render — a believable real photograph.";
 
 function parseDims(d: string | undefined): { w: number; h: number } {
   const m = (d ?? "2000x2000").match(/(\d+)\s*x\s*(\d+)/i);
@@ -58,7 +63,22 @@ async function genOneSlot(args: { sku_id: string; slot: Slot; prompts: PromptIte
   const productHint = productTitle && !p?.generation_prompt ? ` Product: "${productTitle}".` : "";
   const { w, h } = parseDims(p?.dimensions);
   const base = p?.generation_prompt || `Premium Amazon e-commerce image for slot "${slot}".${productHint}`;
-  const prompt = `${base} Target canvas ${w}x${h}, sRGB, photorealistic.${TEXT_FREE_SUFFIX}`;
+
+  // Feedback loop: if the prior render of this slot failed the AI-realism audit,
+  // feed the named defect back into the prompt so the model corrects it.
+  let correction = "";
+  const { data: priorImgs } = await supa.from("generated_images").select("id").eq("sku_id", sku_id).eq("slot", slot);
+  const priorIds = (priorImgs ?? []).map((r: { id: string }) => r.id);
+  if (priorIds.length) {
+    const { data: priorAudit } = await supa.from("audit_results")
+      .select("reason, passed").eq("check_name", "ai_realism").in("image_id", priorIds)
+      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (priorAudit && priorAudit.passed === false && priorAudit.reason) {
+      correction = ` The previous attempt was rejected for this AI-artifact defect: "${priorAudit.reason}". Eliminate that defect completely in this render.`;
+    }
+  }
+
+  const prompt = `${base} Target canvas ${w}x${h}, sRGB.${REALISM_SUFFIX}${TEXT_FREE_SUFFIX}${correction}`;
   const negative = [p?.negative_prompt, DEFAULT_NEGATIVE].filter(Boolean).join(", ");
 
   let model = "gemini-2.5-flash-image";

@@ -39,6 +39,7 @@ function SlotCard({ sku, slot, label, prompts, imgs, auditByImg, isGenerating }:
   const audits = img ? auditByImg[img.id] ?? [] : [];
   const vision = audits.find((a) => a.check_name === "vision_qa");
   const compliance = audits.find((a) => a.check_name === "amazon_compliance");
+  const realism = audits.find((a) => a.check_name === "ai_realism");
   const p = prompts.find((x) => x.slot === slot);
   const ov = overlayText(p?.overlay_text);
   const dimMatch = (p?.dimensions ?? "").match(/(\d+)\s*x\s*(\d+)/i);
@@ -61,8 +62,10 @@ function SlotCard({ sku, slot, label, prompts, imgs, auditByImg, isGenerating }:
         <div style={{ margin: "6px 0", display: "flex", gap: 6, flexWrap: "wrap" }}>
           {vision && <span className={`tag ${vision.passed ? "good" : "bad"}`}>vision {vision.passed ? "pass" : "fail"} {vision.score !== null ? Number(vision.score).toFixed(2) : ""}</span>}
           {compliance && <span className={`tag ${compliance.passed ? "good" : "bad"}`}>Amazon {compliance.passed ? "OK" : "FLAG"}</span>}
+          {realism && <span className={`tag ${realism.passed ? "good" : "bad"}`}>realism {realism.passed ? "OK" : "AI-LOOK"} {realism.score !== null ? Number(realism.score).toFixed(2) : ""}</span>}
         </div>
         {compliance && !compliance.passed && <div style={{ fontSize: 11, color: "var(--bad)", marginBottom: 4 }}>{compliance.reason}</div>}
+        {realism && !realism.passed && <div style={{ fontSize: 11, color: "var(--bad)", marginBottom: 4 }}>AI artifact: {realism.reason}</div>}
         <label style={{ marginTop: 6 }}>Positive prompt</label>
         <textarea name={`gen_${slot}`} rows={5} defaultValue={p?.generation_prompt ?? ""} style={{ width: "100%", fontFamily: "inherit", fontSize: 12, padding: 8, background: "#0b0d12", color: "var(--fg)", border: "1px solid var(--border)", borderRadius: 6 }} />
         <label style={{ marginTop: 8 }}>Negative prompt</label>

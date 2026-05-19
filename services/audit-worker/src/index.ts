@@ -37,6 +37,14 @@ async function visionAudit(file_path: string, slot: string, prompt: string | nul
 - Is the composited text legible, fully inside the frame, not clipped or cut off?
 - Does the photographed product accurately represent the real product (no exaggerated size/color/capability)?
 - No competitor brands, no QR codes, no URLs/phone/email, no star ratings, no review screenshots, no pricing/discount, no fake awards.`;
+  const realismRules = `AI-REALISM CHECK — the image must look like a REAL professional photograph, not AI-generated. FAIL (low score) and name the specific defect if you see ANY of:
+- Distorted, smeared, blurred, melted, or asymmetric human faces or facial features.
+- Malformed hands — wrong finger count, fused/melted/extra fingers, warped wrists.
+- Waxy, plastic, or unnaturally smooth skin; uncanny-valley look.
+- Off-angle or impossible perspective; warped, bent, or deformed product/laptop geometry.
+- Garbled or surreal background objects, nonsensical shapes, glitch artifacts, double images, floating limbs.
+- Generally "AI-generated" appearance rather than an authentic photograph.
+Pass only if it is convincingly photoreal.`;
   // The generation prompt instructed the image model to render no text (Banana cannot
   // spell). Strip that instruction so the auditor does not flag the intentional overlay.
   const cleanIntent = (prompt ?? "n/a").replace(/CRITICAL: render absolutely NO text[\s\S]*$/i, "").trim();
@@ -53,7 +61,7 @@ async function visionAudit(file_path: string, slot: string, prompt: string | nul
         role: "user",
         content: [
           { type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } },
-          { type: "text", text: `You audit an Amazon product image for slot "${slot}". Scene intent: ${cleanIntent}.\n${isHero ? heroRules : secondaryRules}\n\nReturn JSON only:\n{"vision_qa":{"passed":bool,"score":0..1,"reason":"short"},"amazon_compliance":{"passed":bool,"score":0..1,"reason":"short"}}` }
+          { type: "text", text: `You audit an Amazon product image for slot "${slot}". Scene intent: ${cleanIntent}.\n${isHero ? heroRules : secondaryRules}\n\n${realismRules}\n\nReturn JSON only:\n{"vision_qa":{"passed":bool,"score":0..1,"reason":"short"},"amazon_compliance":{"passed":bool,"score":0..1,"reason":"short"},"ai_realism":{"passed":bool,"score":0..1,"reason":"name the exact AI defect, or 'photoreal' if clean"}}` }
         ]
       }]
     });
@@ -61,13 +69,15 @@ async function visionAudit(file_path: string, slot: string, prompt: string | nul
     const j = JSON.parse(text.replace(/^```json\s*|\s*```$/g, ""));
     return [
       { check_name: "vision_qa", passed: !!j.vision_qa?.passed, score: Number(j.vision_qa?.score) || 0, reason: String(j.vision_qa?.reason || "ok") },
-      { check_name: "amazon_compliance", passed: !!j.amazon_compliance?.passed, score: Number(j.amazon_compliance?.score) || 0, reason: String(j.amazon_compliance?.reason || "ok") }
+      { check_name: "amazon_compliance", passed: !!j.amazon_compliance?.passed, score: Number(j.amazon_compliance?.score) || 0, reason: String(j.amazon_compliance?.reason || "ok") },
+      { check_name: "ai_realism", passed: !!j.ai_realism?.passed, score: Number(j.ai_realism?.score) || 0, reason: String(j.ai_realism?.reason || "photoreal") }
     ];
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
     return [
       { check_name: "vision_qa", passed: false, score: 0, reason },
-      { check_name: "amazon_compliance", passed: false, score: 0, reason }
+      { check_name: "amazon_compliance", passed: false, score: 0, reason },
+      { check_name: "ai_realism", passed: false, score: 0, reason }
     ];
   }
 }
@@ -95,7 +105,8 @@ const w = new Worker(
         const reason = img.file_path ? "no_api_key:skip" : "no_image";
         results = [
           { check_name: "vision_qa", passed: !!img.file_path, score: img.file_path ? 0.5 : 0, reason },
-          { check_name: "amazon_compliance", passed: !!img.file_path, score: img.file_path ? 0.5 : 0, reason }
+          { check_name: "amazon_compliance", passed: !!img.file_path, score: img.file_path ? 0.5 : 0, reason },
+          { check_name: "ai_realism", passed: !!img.file_path, score: img.file_path ? 0.5 : 0, reason }
         ];
       }
       for (const r of results) {
