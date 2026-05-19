@@ -3,6 +3,7 @@ import IORedis from "ioredis";
 import { createClient } from "@supabase/supabase-js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import sharp from "sharp";
 import Anthropic from "@anthropic-ai/sdk";
 
 const redisUrl = process.env.REDIS_URL || "redis://localhost:6379";
@@ -41,7 +42,9 @@ async function visionAudit(file_path: string, slot: string, prompt: string | nul
   const cleanIntent = (prompt ?? "n/a").replace(/CRITICAL: render absolutely NO text[\s\S]*$/i, "").trim();
 
   try {
-    const buf = await readFile(join(IMAGES_DIR, file_path));
+    const raw = await readFile(join(IMAGES_DIR, file_path));
+    // Claude Vision caps images at 5MB / ~1568px optimal. Downscale before sending.
+    const buf = await sharp(raw).resize(1568, 1568, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
     const b64 = buf.toString("base64");
     const res = await anthropic.messages.create({
       model: VISION_MODEL,
@@ -49,7 +52,7 @@ async function visionAudit(file_path: string, slot: string, prompt: string | nul
       messages: [{
         role: "user",
         content: [
-          { type: "image", source: { type: "base64", media_type: "image/png", data: b64 } },
+          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } },
           { type: "text", text: `You audit an Amazon product image for slot "${slot}". Scene intent: ${cleanIntent}.\n${isHero ? heroRules : secondaryRules}\n\nReturn JSON only:\n{"vision_qa":{"passed":bool,"score":0..1,"reason":"short"},"amazon_compliance":{"passed":bool,"score":0..1,"reason":"short"}}` }
         ]
       }]

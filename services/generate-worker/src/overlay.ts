@@ -105,15 +105,28 @@ function buildSvg(W: number, H: number, layout: Layout, lines: { headline: strin
       const fs = fitFont(labels[0]!, W - padX * 2, Math.round(H * 0.05), Math.round(H * 0.022));
       parts.push(txt(W / 2, cy + fs * 0.34, fs, "700", "#ffffff", "middle", labels[0]!));
     } else {
-      // distribute labels into equal columns — each shrinks to fit its column
+      // distribute labels into equal columns — each wraps + shrinks to fit its column
       const n = Math.min(labels.length, 6);
       const colW = W / n;
+      const colInner = colW * 0.86;
       for (let i = 0; i < n; i++) {
         const label = labels[i]!;
-        const fs = fitFont(label, colW * 0.88, Math.round(H * 0.034), Math.round(H * 0.016));
+        // shrink font until the label wraps into at most 2 lines that fit the column
+        let fs = Math.round(H * 0.032);
+        const minFs = Math.round(H * 0.013);
+        let wrapped: string[] = [label];
+        while (fs > minFs) {
+          const perLine = Math.max(4, Math.floor(colInner / (fs * CHAR_RATIO)));
+          wrapped = wrap(label, perLine);
+          if (wrapped.length <= 2 && Math.max(...wrapped.map((l) => approxWidth(l, fs))) <= colInner) break;
+          fs -= 1;
+        }
+        wrapped = wrapped.slice(0, 2);
         const cx = colW * i + colW / 2;
-        if (i > 0) parts.push(`<rect x="${colW * i}" y="${H - bandH + bandH * 0.22}" width="2" height="${bandH * 0.56}" fill="#ffffff" opacity="0.25"/>`);
-        parts.push(txt(cx, cy + fs * 0.34, fs, "600", "#ffffff", "middle", label));
+        if (i > 0) parts.push(`<rect x="${colW * i}" y="${H - bandH + bandH * 0.2}" width="2" height="${bandH * 0.6}" fill="#ffffff" opacity="0.22"/>`);
+        wrapped.forEach((ln, li) => {
+          parts.push(txt(cx, cy + fs * 0.34 + (li - (wrapped.length - 1) / 2) * fs * 1.12, fs, "600", "#ffffff", "middle", ln));
+        });
       }
     }
   } else if (layout === "strip-3" || layout === "grid-2x2") {
