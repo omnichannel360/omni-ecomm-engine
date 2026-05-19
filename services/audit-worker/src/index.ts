@@ -22,26 +22,45 @@ async function transition(sku_id: string, to_state: string, current_stage: strin
   await supa.from("sku_events").insert({ sku_id, from_state: prev?.status ?? null, to_state, actor: "audit-worker", metadata });
 }
 
-async function visionCheck(file_path: string, slot: string, prompt: string | null): Promise<{ passed: boolean; score: number; reason: string; model: string }> {
+type CheckResult = { check_name: string; passed: boolean; score: number; reason: string };
+
+// Amazon-compliance vision audit. Hero gets stricter rules (pure white bg, no text/props).
+async function visionAudit(file_path: string, slot: string, prompt: string | null): Promise<CheckResult[]> {
+  const isHero = slot === "hero";
+  const heroRules = `This is the HERO / main image. Amazon HARD rules:
+- Background MUST be pure white RGB(255,255,255). Off-white/gray/gradient = FAIL.
+- Product occupies >=85% of frame, fully in-frame, not cropped.
+- ZERO text, ZERO badges, ZERO non-product logos, ZERO props, ZERO people, ZERO packaging.`;
+  const secondaryRules = `This is a SECONDARY gallery image. Text/infographic/lifestyle/props allowed, but:
+- Must accurately represent the product (no exaggerated size/color/capability).
+- No competitor brands, no QR codes, no URLs/phone/email, no star ratings, no review screenshots, no pricing/discount, no fake awards.`;
+
   try {
     const buf = await readFile(join(IMAGES_DIR, file_path));
     const b64 = buf.toString("base64");
     const res = await anthropic.messages.create({
       model: VISION_MODEL,
-      max_tokens: 256,
+      max_tokens: 400,
       messages: [{
         role: "user",
         content: [
           { type: "image", source: { type: "base64", media_type: "image/png", data: b64 } },
-          { type: "text", text: `You audit e-commerce product images. Slot: "${slot}". Intent: ${prompt ?? "n/a"}. Return JSON only: {"passed": boolean, "score": 0..1, "reason": "<one short sentence>"}. Pass if image is photo-realistic, not blurry, no obvious artifacts, no text errors, brand-safe.` }
+          { type: "text", text: `You audit an Amazon product gallery image for slot "${slot}". Intent: ${prompt ?? "n/a"}.\n${isHero ? heroRules : secondaryRules}\n\nReturn JSON only:\n{"vision_qa":{"passed":bool,"score":0..1,"reason":"short"},"amazon_compliance":{"passed":bool,"score":0..1,"reason":"short"}}` }
         ]
       }]
     });
     const text = res.content.map((c) => (c.type === "text" ? c.text : "")).join("").trim();
-    const json = JSON.parse(text.replace(/^```json\s*|\s*```$/g, ""));
-    return { passed: !!json.passed, score: Number(json.score) || 0, reason: String(json.reason || "ok"), model: VISION_MODEL };
+    const j = JSON.parse(text.replace(/^```json\s*|\s*```$/g, ""));
+    return [
+      { check_name: "vision_qa", passed: !!j.vision_qa?.passed, score: Number(j.vision_qa?.score) || 0, reason: String(j.vision_qa?.reason || "ok") },
+      { check_name: "amazon_compliance", passed: !!j.amazon_compliance?.passed, score: Number(j.amazon_compliance?.score) || 0, reason: String(j.amazon_compliance?.reason || "ok") }
+    ];
   } catch (e) {
-    return { passed: false, score: 0, reason: e instanceof Error ? e.message : String(e), model: VISION_MODEL };
+    const reason = e instanceof Error ? e.message : String(e);
+    return [
+      { check_name: "vision_qa", passed: false, score: 0, reason },
+      { check_name: "amazon_compliance", passed: false, score: 0, reason }
+    ];
   }
 }
 
@@ -55,28 +74,34 @@ const w = new Worker(
     const list = (imgs ?? []) as Array<{ id: string; slot: string; file_path: string | null; prompt: string | null }>;
 
     let allPassed = true;
+    let flagged = 0;
     for (const img of list) {
-      // 1. perceptual_hash + brand_color + safe_zone — auto-pass v1 (real impl in v1.2)
-      for (const check of ["perceptual_hash", "brand_color", "safe_zone"]) {
+      // perceptual_hash + safe_zone — stub auto-pass (real impl v1.3)
+      for (const check of ["perceptual_hash", "safe_zone"]) {
         await supa.from("audit_results").insert({ image_id: img.id, check_name: check, passed: true, score: 1, reason: "stub:auto-pass" });
       }
-      // 2. real vision QA
-      let v: { passed: boolean; score: number; reason: string; model: string };
+      let results: CheckResult[];
       if (img.file_path && process.env.ANTHROPIC_API_KEY) {
-        v = await visionCheck(img.file_path, img.slot, img.prompt);
+        results = await visionAudit(img.file_path, img.slot, img.prompt);
       } else {
-        v = { passed: !!img.file_path, score: img.file_path ? 0.5 : 0, reason: img.file_path ? "no_api_key:skip" : "no_image", model: "skip" };
+        const reason = img.file_path ? "no_api_key:skip" : "no_image";
+        results = [
+          { check_name: "vision_qa", passed: !!img.file_path, score: img.file_path ? 0.5 : 0, reason },
+          { check_name: "amazon_compliance", passed: !!img.file_path, score: img.file_path ? 0.5 : 0, reason }
+        ];
       }
-      await supa.from("audit_results").insert({ image_id: img.id, check_name: "vision_qa", passed: v.passed, score: v.score, reason: v.reason });
-      if (!v.passed) allPassed = false;
+      for (const r of results) {
+        await supa.from("audit_results").insert({ image_id: img.id, check_name: r.check_name, passed: r.passed, score: r.score, reason: r.reason });
+        if (!r.passed) { allPassed = false; if (r.check_name === "amazon_compliance") flagged++; }
+      }
     }
 
-    await transition(sku_id, "PENDING_REVIEW", "review", { images_audited: list.length, all_passed: allPassed });
-    await notifyQueue.add("notify", { event: "review.ready", sku_id, payload: { images: list.length, all_passed: allPassed } });
+    await transition(sku_id, "PENDING_REVIEW", "review", { images_audited: list.length, all_passed: allPassed, compliance_flags: flagged });
+    await notifyQueue.add("notify", { event: "review.ready", sku_id, payload: { images: list.length, all_passed: allPassed, compliance_flags: flagged } });
   },
   { connection: conn, concurrency: Number(process.env.AUDIT_CONCURRENCY ?? 2) }
 );
 
-w.on("ready", () => console.log("[audit-worker] ready"));
+w.on("ready", () => console.log("[audit-worker] ready — Amazon compliance audit"));
 w.on("failed", (job, err) => console.error(`[audit] ${job?.id}:`, err.message));
 process.on("SIGTERM", async () => { await w.close(); await conn.quit(); process.exit(0); });

@@ -8,6 +8,11 @@ import { q } from "@/lib/queue";
 const SLOTS = ["hero", "customer_problem", "product_solution", "use_cases", "ease_of_use", "technical_features", "dimensions", "brand_trust"] as const;
 type Slot = typeof SLOTS[number];
 
+type PromptItem = {
+  slot: string; name?: string; generation_prompt?: string; negative_prompt?: string;
+  scene?: string; overlay_text?: string; compliance_check?: string; alt_text?: string;
+};
+
 export async function sendToClient(formData: FormData) {
   const sku_id = String(formData.get("sku_id") ?? "");
   if (!sku_id) throw new Error("missing_sku_id");
@@ -23,29 +28,29 @@ export async function sendToClient(formData: FormData) {
   redirect(`/review/${sku_id}`);
 }
 
-async function loadCurrentPrompts(sku_id: string): Promise<Array<{ slot: string; scene: string; alt_text?: string; palette_hint?: string; negative_prompt?: string }>> {
+async function loadCurrentPrompts(sku_id: string): Promise<PromptItem[]> {
   const db = supa();
   const { data } = await db.from("ai_outputs").select("image_prompts_jsonb").eq("sku_id", sku_id).order("created_at", { ascending: false }).limit(1).maybeSingle();
-  const arr = Array.isArray(data?.image_prompts_jsonb) ? (data!.image_prompts_jsonb as Array<{ slot?: string; scene?: string; alt_text?: string; palette_hint?: string; negative_prompt?: string }>) : [];
-  return arr.filter((x) => typeof x?.slot === "string" && (SLOTS as readonly string[]).includes(x.slot!)).map((x) => ({
-    slot: x.slot!, scene: x.scene ?? "", alt_text: x.alt_text, palette_hint: x.palette_hint, negative_prompt: x.negative_prompt
-  }));
+  const arr = Array.isArray(data?.image_prompts_jsonb) ? (data!.image_prompts_jsonb as PromptItem[]) : [];
+  return arr.filter((x) => typeof x?.slot === "string" && (SLOTS as readonly string[]).includes(x.slot));
 }
 
 export async function savePrompts(formData: FormData) {
   const sku_id = String(formData.get("sku_id") ?? "");
   if (!sku_id) throw new Error("missing_sku_id");
   const current = await loadCurrentPrompts(sku_id);
-  const merged: Array<{ slot: string; scene: string; alt_text?: string; palette_hint?: string; negative_prompt?: string }> = [];
+  const merged: PromptItem[] = [];
   for (const slot of SLOTS) {
-    const existing = current.find((x) => x.slot === slot) ?? { slot, scene: "" };
-    const scene = String(formData.get(`scene_${slot}`) ?? existing.scene);
+    const existing = current.find((x) => x.slot === slot) ?? { slot };
+    const generation_prompt = String(formData.get(`gen_${slot}`) ?? existing.generation_prompt ?? existing.scene ?? "");
     const negative_prompt = String(formData.get(`negative_${slot}`) ?? existing.negative_prompt ?? "");
-    merged.push({ slot, scene, alt_text: existing.alt_text, palette_hint: existing.palette_hint, negative_prompt });
+    merged.push({
+      slot, name: existing.name, generation_prompt, negative_prompt,
+      overlay_text: existing.overlay_text, compliance_check: existing.compliance_check, alt_text: existing.alt_text
+    });
   }
-
   const db = supa();
-  const { data: latest } = await db.from("ai_outputs").select("id, copy_jsonb, model_used, tokens_in, tokens_out").eq("sku_id", sku_id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data: latest } = await db.from("ai_outputs").select("id").eq("sku_id", sku_id).order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (latest?.id) {
     await db.from("ai_outputs").update({ image_prompts_jsonb: merged }).eq("id", latest.id);
   } else {
