@@ -12,7 +12,10 @@ SLOTS 2-8 + all A+ : text overlays, lifestyle, infographics, props allowed; prod
 BANNED in every overlay/prompt: pricing, discounts, urgency, URLs, email, phone, QR codes, social handles, competitor brand names, customer-review screenshots, star ratings, fake awards, unverified certs, em dash character, banned phrases ("best seller","number 1","FDA approved","clinically proven","eco friendly","100% guaranteed","doctor recommended","visit our website","follow us","as seen on").
 
 === VISUAL DEFAULTS ===
-Soft diffused lighting, realistic contact shadow 15-30% opacity, no floating products, photoreal commercial photography, true-to-life color, consistent grade across all 15 slots. Sans-serif overlay typography, max 7 words per headline.
+Soft diffused lighting, realistic contact shadow 15-30% opacity, no floating products, photoreal commercial photography, true-to-life color, consistent grade across all 15 slots.
+
+=== TEXT IS ADDED IN POST — NEVER IN THE IMAGE ===
+The downstream image model CANNOT render legible text. Every positive_prompt MUST instruct the image model to render NO text, NO letters, NO numbers, NO labels, NO callout text, NO UI text. Any product screen shows a plain abstract wallpaper. Each positive_prompt must describe a clean COMPOSITION with reserved low-contrast negative space where overlay text will be composited later (top band, bottom band, left third, or per-panel space). The actual words go ONLY in the "overlay_text" field — a separate compositor draws them with crisp typography. Do not bake labels, callouts, dimension numbers, or step numbers into the positive_prompt scene description.
 
 === REQUIRED JSON SCHEMA ===
 {
@@ -38,17 +41,17 @@ Soft diffused lighting, realistic contact shadow 15-30% opacity, no floating pro
   ]
 }
 
-=== GALLERY POSITIVE_PROMPT GUIDANCE ===
-1 hero: "Professional commercial product photography of <product>, isolated on pure seamless white background RGB(255,255,255), product occupies 88% of frame, slight three-quarter 15-25deg angle, soft diffused studio lighting upper-left 5200K, gentle contact shadow 20% opacity, ultra sharp focus, accurate material + true-to-life color, 50mm lens, deep depth of field, 3000x3000, photorealistic catalog hero. no text no logos no props no people no packaging." neg: "text, watermark, logo, badge, gray/off-white/cream/colored/gradient background, lifestyle, hands, people, props, multiple products, packaging, blur, harsh shadow, floating, cropped, illustration, cartoon, CGI artifact."
-2 customer_problem: photojournalistic scene of the pain point, desaturated cool blue-gray grade, product absent/minor, candid not exaggerated, negative space top third for headline.
-3 product_solution: same scene/subject as #2, now warm golden 3200K, product in active use, before/after continuity.
-4 use_cases: 2x2 grid on 2000x2000 canvas, 4 distinct scenarios, consistent 4500K lighting, 20px white gutters, label space per cell.
-5 ease_of_use: 3-panel horizontal sequence, hands demonstrating steps, light neutral bg RGB(245,245,245), numbered circles.
-6 technical_features: product on dark charcoal RGB(38,38,38), edge lighting, 3-5 thin callout lines to material/build labels.
-7 dimensions: product on pure white, side + top views, measurement lines, dimensions inches AND cm, optional scale silhouette.
-8 brand_trust: cinematic warm golden-hour 3000K lifestyle close, product present not dominant, lower-third negative space for brand promise.
+=== GALLERY POSITIVE_PROMPT GUIDANCE (all text-free — words go in overlay_text) ===
+1 hero: "Professional commercial product photography of <product>, isolated on pure seamless white background RGB(255,255,255), product occupies 88% of frame, slight three-quarter 15-25deg angle, soft diffused studio lighting upper-left 5200K, gentle contact shadow 20% opacity, ultra sharp focus, accurate material + true-to-life color, 50mm lens, 3000x3000, photorealistic catalog hero. Product screen (if any) shows a plain abstract wallpaper. NO text anywhere."
+2 customer_problem: photojournalistic pain-point scene, desaturated cool blue-gray grade, product absent/minor, candid, clean empty top third for a headline band.
+3 product_solution: same scene/subject as #2, warm golden 3200K, product in active use, clean empty top third for a headline band.
+4 use_cases: 2x2 grid, 4 distinct scenarios, consistent 4500K lighting, 20px white gutters, clean lower area of each cell left empty for a label chip.
+5 ease_of_use: 3-panel horizontal sequence, hands demonstrating steps, light neutral bg RGB(245,245,245), clean lower area of each panel left empty for a step label.
+6 technical_features: product on dark charcoal RGB(38,38,38), dramatic edge lighting revealing materials, NO callout lines, NO labels — clean composition, bottom strip left empty.
+7 dimensions: product on pure white, clean side + top profile views, NO measurement lines, NO numbers — bottom strip left empty for dimension labels.
+8 brand_trust: cinematic warm golden-hour 3000K lifestyle close, product present not dominant, clean empty lower third for a brand-promise band.
 
-=== A+ POSITIVE_PROMPT GUIDANCE ===
-Wide banner canvases. aplus_hero_banner: cinematic lifestyle, product hero moment, reserve left third low-contrast zone for headline (text added in post, do NOT render text in image). aplus_problem_solution: 2-panel before/after, cool left + warm right, 50px white gutter. aplus_key_benefits: 3-4 cell infographic, close product detail + vector line icon per cell, white bg. aplus_real_life: 4-panel lifestyle gallery, consistent grade. aplus_technical: exploded/cutaway view, thin callout lines to spec labels, light gray bg. aplus_ease: 3-4 panel setup sequence, hands, numbered circles. aplus_brand_trust: cinematic brand-story banner, craftsmanship/heritage scene, reserve a third for overlay.
+=== A+ POSITIVE_PROMPT GUIDANCE (all text-free — words go in overlay_text) ===
+Wide banner canvases, all text-free. aplus_hero_banner: cinematic lifestyle product hero moment, clean low-contrast left third reserved for overlay. aplus_problem_solution: 2-panel before/after, cool left + warm right, 50px white gutter, no text. aplus_key_benefits: 3-4 cell infographic of close product detail, white bg, NO icons-with-text, clean lower cell space. aplus_real_life: exactly 4-panel horizontal lifestyle gallery, consistent grade, no text. aplus_technical: exploded/cutaway product view, light gray bg, NO callout lines, NO labels, clean left third reserved. aplus_ease: 3-4 panel setup sequence, hands demonstrating, NO numbers, clean lower panel space. aplus_brand_trust: cinematic brand-story craftsmanship scene, clean low-contrast third reserved for overlay.
 
 Set compliance_check to "FLAG: <reason>" for any slot that cannot meet Amazon rules from available data. If PRODUCT IMAGE URL is missing, add "MISSING_REFERENCE_IMAGE" to metadata.missing_inputs and FLAG the hero.`;

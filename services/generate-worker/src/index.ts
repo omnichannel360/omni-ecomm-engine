@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { writeFile, mkdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { bananaGenerate } from "./banana.js";
+import { applyOverlay } from "./overlay.js";
 
 const redisUrl = process.env.REDIS_URL || "redis://localhost:6379";
 const conn = new IORedis(redisUrl, { maxRetriesPerRequest: null });
@@ -29,7 +30,11 @@ type PromptItem = {
   negative_prompt?: string; overlay_text?: unknown; dimensions?: string; compliance_check?: string;
 };
 
-const DEFAULT_NEGATIVE = "watermark, QR code, URL, phone number, email, competitor logo, fake award, star rating, customer review screenshot, pricing, discount badge, blur, low resolution, deformed product, extra products, distorted proportions, em dash";
+const DEFAULT_NEGATIVE = "any text, letters, words, numbers, captions, labels, typography, callout text, UI text, on-screen text, watermark, QR code, URL, phone number, email, competitor logo, fake award, star rating, customer review screenshot, pricing, discount badge, blur, low resolution, deformed product, extra products, distorted proportions, em dash";
+
+// Banana cannot render legible text — diffusion models garble it. Force text-free
+// images; crisp typography is composited afterwards by overlay.ts.
+const TEXT_FREE_SUFFIX = " CRITICAL: render absolutely NO text, NO letters, NO numbers, NO labels, NO callout text, NO UI text, NO captions, NO typography anywhere in the image. Any product screen shows a simple abstract wallpaper with no readable text. Leave clean low-contrast negative space where overlay text will be added in post-production.";
 
 function parseDims(d: string | undefined): { w: number; h: number } {
   const m = (d ?? "2000x2000").match(/(\d+)\s*x\s*(\d+)/i);
@@ -51,7 +56,7 @@ async function genOneSlot(args: { sku_id: string; slot: Slot; prompts: PromptIte
   const productHint = productTitle && !p?.generation_prompt ? ` Product: "${productTitle}".` : "";
   const { w, h } = parseDims(p?.dimensions);
   const base = p?.generation_prompt || `Premium Amazon e-commerce image for slot "${slot}".${productHint}`;
-  const prompt = `${base} Target canvas ${w}x${h}, sRGB, photorealistic.`;
+  const prompt = `${base} Target canvas ${w}x${h}, sRGB, photorealistic.${TEXT_FREE_SUFFIX}`;
   const negative = [p?.negative_prompt, DEFAULT_NEGATIVE].filter(Boolean).join(", ");
 
   let model = "gemini-2.5-flash-image";
@@ -62,7 +67,10 @@ async function genOneSlot(args: { sku_id: string; slot: Slot; prompts: PromptIte
     const refForSlot = NO_REF.has(slot) ? null : productImage;
     const out = await bananaGenerate(prompt, refForSlot, negative);
     if (out?.data) {
-      const buf = Buffer.from(out.data, "base64");
+      let buf = Buffer.from(out.data, "base64");
+      // Composite crisp typography onto the text-free Banana image.
+      try { buf = await applyOverlay(buf, slot, p?.overlay_text); }
+      catch (e) { console.error(`[overlay] ${slot}:`, e instanceof Error ? e.message : e); }
       const fname = `${slot}.png`;
       await writeFile(join(dir, fname), buf);
       file_path = `${sku_id}/${fname}`;
