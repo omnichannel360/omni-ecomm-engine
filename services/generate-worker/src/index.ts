@@ -20,9 +20,10 @@ const APLUS_SLOTS = ["aplus_hero_banner", "aplus_problem_solution", "aplus_key_b
 const SLOTS = [...GALLERY_SLOTS, ...APLUS_SLOTS] as const;
 type Slot = typeof SLOTS[number];
 
-// Slots that use the real product photo as image-to-image reference.
-// Problem panels (product absent/minor) excluded.
-const NO_REF = new Set<string>(["customer_problem", "aplus_problem_solution"]);
+// Every slot uses the real product photo as image-to-image reference.
+// Slots without a reference let Banana invent a generic device — which it
+// brands with a competitor logo (e.g. Apple on a problem-scene laptop).
+const NO_REF = new Set<string>();
 
 const IMAGES_DIR = process.env.IMAGES_DIR || "/data/images";
 
