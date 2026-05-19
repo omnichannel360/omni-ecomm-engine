@@ -34,7 +34,7 @@ const DEFAULT_NEGATIVE = "any text, letters, words, numbers, captions, labels, t
 
 // Banana cannot render legible text — diffusion models garble it. Force text-free
 // images; crisp typography is composited afterwards by overlay.ts.
-const TEXT_FREE_SUFFIX = " CRITICAL: render absolutely NO text, NO letters, NO numbers, NO labels, NO callout text, NO UI text, NO captions, NO typography anywhere in the image. Any product screen shows a simple abstract wallpaper with no readable text. Leave clean low-contrast negative space where overlay text will be added in post-production.";
+const TEXT_FREE_SUFFIX = " CRITICAL: render absolutely NO text, NO letters, NO numbers, NO labels, NO callout text, NO UI text, NO captions, NO typography anywhere in the image. Any product screen shows a simple abstract wallpaper with no readable text. Render ALL product surfaces clean and smooth — do NOT render any brand lettering, model names, or logo text ON the product itself; if the product has a logo, render that area as a clean unmarked surface, never as garbled or invented letters. Leave clean low-contrast negative space where overlay text will be added in post-production.";
 
 function parseDims(d: string | undefined): { w: number; h: number } {
   const m = (d ?? "2000x2000").match(/(\d+)\s*x\s*(\d+)/i);
