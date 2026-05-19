@@ -3,25 +3,24 @@ import { supa } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 
-const GALLERY_FLOW = [
-  { slot: "hero", n: 1, label: "Hero Product Shot", desc: "Clean white background, premium angled product image for clarity and depth." },
-  { slot: "customer_problem", n: 2, label: "Customer Problem", desc: "Highlight common pain points or frustrations the product solves." },
-  { slot: "product_solution", n: 3, label: "Product Solution", desc: "Demonstrate the key benefit and how the product improves the situation." },
-  { slot: "use_cases", n: 4, label: "Real-Life Use Cases", desc: "Practical everyday applications and target users." },
-  { slot: "ease_of_use", n: 5, label: "Ease of Use", desc: "Visual step-by-step setup or simplified usage demonstration." },
-  { slot: "technical_features", n: 6, label: "Technical & Durability", desc: "Materials, strength, reliability, build quality." },
-  { slot: "dimensions", n: 7, label: "Dimensions / Compatibility", desc: "Sizing, fit, storage capacity, adjustable features." },
-  { slot: "brand_trust", n: 8, label: "Brand Trust / Emotional Close", desc: "Confidence, peace of mind, preparedness, reliability messaging." }
+const GALLERY = [
+  { slot: "hero", n: 1, label: "Hero Product Shot", desc: "Pure white RGB(255,255,255), 88% frame, no text/props. Amazon main image." },
+  { slot: "customer_problem", n: 2, label: "Customer Problem", desc: "Pain point visualization, desaturated cool grade." },
+  { slot: "product_solution", n: 3, label: "Product Solution", desc: "Same scene resolved, warm grade, product in use." },
+  { slot: "use_cases", n: 4, label: "Real-Life Use Cases", desc: "2x2 grid, 4 distinct scenarios." },
+  { slot: "ease_of_use", n: 5, label: "Ease of Use", desc: "3-step setup sequence, hands demonstrating." },
+  { slot: "technical_features", n: 6, label: "Technical & Durability", desc: "Charcoal bg, edge-lit, callout lines." },
+  { slot: "dimensions", n: 7, label: "Dimensions & Compatibility", desc: "Measurement lines, inches + cm." },
+  { slot: "brand_trust", n: 8, label: "Brand Trust Close", desc: "Cinematic golden-hour emotional close." }
 ];
-
-const APLUS_FLOW = [
-  ["Hero Banner", "Emotional lifestyle image with core value proposition"],
-  ["Problem vs Solution", "Customer pain point and product benefit"],
-  ["Key Benefits", "Simplified feature highlights focused on customer value"],
-  ["Real-Life Applications", "Everyday usage scenarios and versatility"],
-  ["Technical Breakdown", "Construction, durability, quality details"],
-  ["Ease & Convenience", "Setup and usability messaging"],
-  ["Brand Trust Close", "Reliability, heritage, emotional reassurance"]
+const APLUS = [
+  { slot: "aplus_hero_banner", label: "Hero Banner", dim: "1464x600" },
+  { slot: "aplus_problem_solution", label: "Problem vs Solution", dim: "1300x600" },
+  { slot: "aplus_key_benefits", label: "Key Benefits", dim: "970x600" },
+  { slot: "aplus_real_life", label: "Real-Life Applications", dim: "1300x600" },
+  { slot: "aplus_technical", label: "Technical Breakdown", dim: "1464x600" },
+  { slot: "aplus_ease", label: "Ease & Convenience", dim: "970x600" },
+  { slot: "aplus_brand_trust", label: "Brand Trust Close", dim: "1464x600" }
 ];
 
 export default async function GeneratePage() {
@@ -35,20 +34,23 @@ export default async function GeneratePage() {
   return (
     <>
       <h2 className="h">Stage 3 · Generate</h2>
-      <p className="sub">Gemini 2.5 Flash Image (Nano Banana). Image-to-image with the real product photo as reference.</p>
+      <p className="sub">Amazon Image Generation Engine v2.0 — Gemini 2.5 Flash Image (Nano Banana), image-to-image with the real product photo.</p>
 
       <div className="card">
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
           <span style={{ fontSize: 20 }}>🎨</span>
-          <h3 style={{ margin: 0 }}>Gallery Flow Agent</h3>
+          <h3 style={{ margin: 0 }}>Image Generation Agent</h3>
           <span className="tag good">active</span>
+          <span className="tag">15 images per SKU</span>
         </div>
         <p style={{ color: "var(--muted)", margin: "0 0 14px" }}>
-          Runs automatically on every SKU after Stage 2. Generates 8 gallery images + 7-section A+ Content.
-          Edit per-slot prompts and negative prompts in <Link href="/review">Review</Link>.
+          Image-generation only — no listing copy. Produces 8 gallery images + 7 A+ Content images,
+          each with positive prompt, negative prompt, render specs, and Amazon compliance verdict.
+          Edit prompts per slot in <Link href="/review">Review</Link>.
         </p>
+        <h4 style={{ margin: "12px 0 8px", fontSize: 13 }}>Gallery Flow — 8 images (2000x2000, hero 3000x3000)</h4>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 12 }}>
-          {GALLERY_FLOW.map((g) => (
+          {GALLERY.map((g) => (
             <div key={g.slot} style={{ background: "#0e1118", border: "1px solid var(--border)", borderRadius: 10, padding: 12 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <span style={{ width: 22, height: 22, borderRadius: 6, background: "var(--accent)", color: "#fff", fontSize: 12, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{g.n}</span>
@@ -62,11 +64,11 @@ export default async function GeneratePage() {
       </div>
 
       <div className="card">
-        <h3 style={{ margin: "0 0 12px" }}>A+ Content Flow — 7 sections</h3>
+        <h3 style={{ margin: "0 0 12px" }}>A+ Content Flow — 7 images (wide banner modules)</h3>
         <table>
-          <thead><tr><th>#</th><th>Section</th><th>Purpose</th></tr></thead>
-          <tbody>{APLUS_FLOW.map(([s, p], i) => (
-            <tr key={s}><td>{i + 1}</td><td><strong>{s}</strong></td><td style={{ color: "var(--muted)" }}>{p}</td></tr>
+          <thead><tr><th>#</th><th>Module</th><th>Canvas</th><th>Slot</th></tr></thead>
+          <tbody>{APLUS.map((a, i) => (
+            <tr key={a.slot}><td>{i + 1}</td><td><strong>{a.label}</strong></td><td>{a.dim}</td><td><code>{a.slot}</code></td></tr>
           ))}</tbody>
         </table>
       </div>

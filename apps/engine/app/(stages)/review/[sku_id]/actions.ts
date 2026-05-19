@@ -5,12 +5,16 @@ import { randomBytes } from "node:crypto";
 import { supa } from "@/lib/supabase";
 import { q } from "@/lib/queue";
 
-const SLOTS = ["hero", "customer_problem", "product_solution", "use_cases", "ease_of_use", "technical_features", "dimensions", "brand_trust"] as const;
+const SLOTS = [
+  "hero", "customer_problem", "product_solution", "use_cases", "ease_of_use", "technical_features", "dimensions", "brand_trust",
+  "aplus_hero_banner", "aplus_problem_solution", "aplus_key_benefits", "aplus_real_life", "aplus_technical", "aplus_ease", "aplus_brand_trust"
+] as const;
 type Slot = typeof SLOTS[number];
 
 type PromptItem = {
-  slot: string; name?: string; generation_prompt?: string; negative_prompt?: string;
-  scene?: string; overlay_text?: string; compliance_check?: string; alt_text?: string;
+  slot: string; category?: string; name?: string; module_type?: string;
+  generation_prompt?: string; negative_prompt?: string; overlay_text?: unknown;
+  dimensions?: string; compliance_check?: string;
 };
 
 export async function sendToClient(formData: FormData) {
@@ -42,11 +46,16 @@ export async function savePrompts(formData: FormData) {
   const merged: PromptItem[] = [];
   for (const slot of SLOTS) {
     const existing = current.find((x) => x.slot === slot) ?? { slot };
-    const generation_prompt = String(formData.get(`gen_${slot}`) ?? existing.generation_prompt ?? existing.scene ?? "");
+    const isAplus = slot.startsWith("aplus_");
+    const generation_prompt = String(formData.get(`gen_${slot}`) ?? existing.generation_prompt ?? "");
     const negative_prompt = String(formData.get(`negative_${slot}`) ?? existing.negative_prompt ?? "");
     merged.push({
-      slot, name: existing.name, generation_prompt, negative_prompt,
-      overlay_text: existing.overlay_text, compliance_check: existing.compliance_check, alt_text: existing.alt_text
+      slot, category: existing.category ?? (isAplus ? "aplus" : "gallery"),
+      name: existing.name, module_type: existing.module_type,
+      generation_prompt, negative_prompt,
+      overlay_text: existing.overlay_text,
+      dimensions: existing.dimensions ?? (isAplus ? "1464x600" : "2000x2000"),
+      compliance_check: existing.compliance_check ?? "PASS"
     });
   }
   const db = supa();
@@ -54,7 +63,7 @@ export async function savePrompts(formData: FormData) {
   if (latest?.id) {
     await db.from("ai_outputs").update({ image_prompts_jsonb: merged }).eq("id", latest.id);
   } else {
-    await db.from("ai_outputs").insert({ sku_id, copy_jsonb: {}, image_prompts_jsonb: merged, model_used: "manual" });
+    await db.from("ai_outputs").insert({ sku_id, copy_jsonb: { mode: "image_generator" }, image_prompts_jsonb: merged, model_used: "manual" });
   }
   await db.from("sku_events").insert({ sku_id, to_state: "PROMPTS_EDITED", actor: "ui/review", metadata: {} });
   revalidatePath(`/review/${sku_id}`);

@@ -26,15 +26,17 @@ function csvEscape(s: unknown): string {
   return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
 
-async function buildZip(zipPath: string, csvPath: string, sku_id: string, imageFiles: Array<{ slot: string; abs_path: string }>): Promise<void> {
+async function buildZip(zipPath: string, files: Array<{ name: string; abs_path?: string; content?: string }>): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const out = createWriteStream(zipPath);
     const arc = archiver("zip", { zlib: { level: 9 } });
     out.on("close", () => resolve());
     arc.on("error", reject);
     arc.pipe(out);
-    arc.file(csvPath, { name: `${sku_id}.csv` });
-    for (const f of imageFiles) arc.file(f.abs_path, { name: `images/${f.slot}.png` });
+    for (const f of files) {
+      if (f.abs_path) arc.file(f.abs_path, { name: f.name });
+      else if (f.content !== undefined) arc.append(f.content, { name: f.name });
+    }
     arc.finalize();
   });
 }
@@ -47,41 +49,54 @@ const w = new Worker(
     await mkdir(EXPORT_DIR, { recursive: true });
 
     const { data: skuRow } = await supa.from("skus").select("client_id, source_url").eq("id", sku_id).single();
-    const { data: out } = await supa.from("ai_outputs").select("copy_jsonb, edited_copy_jsonb").eq("sku_id", sku_id).order("created_at", { ascending: false }).limit(1).maybeSingle();
-    const { data: imgs } = await supa.from("generated_images").select("slot, file_path, prompt, model").eq("sku_id", sku_id);
-    const final = (out?.edited_copy_jsonb as Record<string, unknown> | null) ?? (out?.copy_jsonb as Record<string, unknown> | null) ?? {};
-    const finalAny = final as { headers?: string[]; body?: string; bullets?: string[]; trust_badges?: Array<{ label: string; icon?: string }> };
+    const { data: out } = await supa.from("ai_outputs").select("image_prompts_jsonb").eq("sku_id", sku_id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    const { data: imgs } = await supa.from("generated_images").select("slot, file_path, prompt, model, width, height").eq("sku_id", sku_id);
 
-    const rows: Array<Array<string>> = [];
-    rows.push(["sku_id", "client_id", "source_url", "slot", "image_file", "prompt", "model"]);
-    for (const i of (imgs ?? []) as Array<{ slot: string; file_path: string | null; prompt: string | null; model: string }>) {
-      rows.push([sku_id, skuRow?.client_id ?? "", skuRow?.source_url ?? "", i.slot, `images/${i.slot}.png`, i.prompt ?? "", i.model]);
+    const prompts = Array.isArray(out?.image_prompts_jsonb) ? (out!.image_prompts_jsonb as Array<Record<string, unknown>>) : [];
+    const promptBySlot = new Map(prompts.map((p) => [String(p.slot), p]));
+
+    // Prompt-sheet CSV
+    const rows: string[][] = [["slot", "category", "name", "dimensions", "model", "image_file", "positive_prompt", "negative_prompt", "compliance_check"]];
+    for (const i of (imgs ?? []) as Array<{ slot: string; file_path: string | null; prompt: string | null; model: string; width: number | null; height: number | null }>) {
+      const p = promptBySlot.get(i.slot) ?? {};
+      rows.push([
+        i.slot, String(p.category ?? ""), String(p.name ?? ""),
+        `${i.width ?? ""}x${i.height ?? ""}`, i.model,
+        i.file_path ? `images/${i.slot}.png` : "(not generated)",
+        String(p.generation_prompt ?? i.prompt ?? ""),
+        String(p.negative_prompt ?? ""),
+        String(p.compliance_check ?? "")
+      ]);
     }
-    rows.push([]);
-    rows.push(["FIELD", "VALUE"]);
-    rows.push(["headers", (finalAny.headers ?? []).join(" | ")]);
-    rows.push(["body", finalAny.body ?? ""]);
-    rows.push(["bullets", (finalAny.bullets ?? []).join(" | ")]);
-    rows.push(["trust_badges", (finalAny.trust_badges ?? []).map((b) => b.label).join(" | ")]);
-
     const csv = rows.map((r) => r.map(csvEscape).join(",")).join("\n") + "\n";
     const csvPath = join(EXPORT_DIR, `${sku_id}.csv`);
     await writeFile(csvPath, csv, "utf8");
 
-    const imageFiles: Array<{ slot: string; abs_path: string }> = [];
+    // prompts.json — full structured prompt set
+    const promptsJson = JSON.stringify({
+      sku_id, client_id: skuRow?.client_id, source_url: skuRow?.source_url,
+      generated_at: new Date().toISOString(), prompts
+    }, null, 2);
+
+    // ZIP — 15 images + csv + json
+    const zipFiles: Array<{ name: string; abs_path?: string; content?: string }> = [
+      { name: `${sku_id}.csv`, content: csv },
+      { name: `prompts.json`, content: promptsJson }
+    ];
+    let imageCount = 0;
     for (const i of (imgs ?? []) as Array<{ slot: string; file_path: string | null }>) {
-      if (i.file_path) imageFiles.push({ slot: i.slot, abs_path: join(IMAGES_DIR, i.file_path) });
+      if (i.file_path) { zipFiles.push({ name: `images/${i.slot}.png`, abs_path: join(IMAGES_DIR, i.file_path) }); imageCount++; }
     }
     const zipPath = join(EXPORT_DIR, `${sku_id}.zip`);
-    await buildZip(zipPath, csvPath, sku_id, imageFiles);
+    await buildZip(zipPath, zipFiles);
 
     await supa.from("exports").insert({ sku_id, format: "canva_csv", file_path: `${sku_id}.csv` });
     await supa.from("exports").insert({ sku_id, format: "zip", file_path: `${sku_id}.zip` });
-    await transition(sku_id, "FINALIZED", "export", { csv: `${sku_id}.csv`, zip: `${sku_id}.zip`, images: imageFiles.length });
+    await transition(sku_id, "FINALIZED", "export", { csv: `${sku_id}.csv`, zip: `${sku_id}.zip`, images: imageCount });
   },
   { connection: conn, concurrency: Number(process.env.EXPORT_CONCURRENCY ?? 2) }
 );
 
-w.on("ready", () => console.log("[export-worker] ready"));
+w.on("ready", () => console.log("[export-worker] ready — 15-image export"));
 w.on("failed", (job, err) => console.error(`[export] ${job?.id}:`, err.message));
 process.on("SIGTERM", async () => { await w.close(); await conn.quit(); process.exit(0); });

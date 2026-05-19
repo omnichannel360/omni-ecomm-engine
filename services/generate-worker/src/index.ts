@@ -12,25 +12,29 @@ const supa = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVIC
 });
 const auditQueue = new Queue("audit", { connection: conn });
 
-// OmniEcom Master Prompt — 8-slot Amazon gallery
-const SLOTS = [
-  "hero", "customer_problem", "product_solution", "use_cases",
-  "ease_of_use", "technical_features", "dimensions", "brand_trust"
-] as const;
+// Image Generator v2.0 — 15 slots: 8 gallery + 7 A+
+const GALLERY_SLOTS = ["hero", "customer_problem", "product_solution", "use_cases", "ease_of_use", "technical_features", "dimensions", "brand_trust"] as const;
+const APLUS_SLOTS = ["aplus_hero_banner", "aplus_problem_solution", "aplus_key_benefits", "aplus_real_life", "aplus_technical", "aplus_ease", "aplus_brand_trust"] as const;
+const SLOTS = [...GALLERY_SLOTS, ...APLUS_SLOTS] as const;
 type Slot = typeof SLOTS[number];
 
-// Slots that use the real product photo as image-to-image reference for fidelity.
-// customer_problem deliberately excluded — product absent/minor in that scene.
-const REF_SLOTS = new Set<Slot>(["hero", "product_solution", "use_cases", "ease_of_use", "technical_features", "dimensions", "brand_trust"]);
+// Slots that use the real product photo as image-to-image reference.
+// Problem panels (product absent/minor) excluded.
+const NO_REF = new Set<string>(["customer_problem", "aplus_problem_solution"]);
 
 const IMAGES_DIR = process.env.IMAGES_DIR || "/data/images";
 
 type PromptItem = {
-  slot?: string; name?: string; generation_prompt?: string; negative_prompt?: string;
-  scene?: string; overlay_text?: string; compliance_check?: string; alt_text?: string;
+  slot?: string; category?: string; name?: string; generation_prompt?: string;
+  negative_prompt?: string; overlay_text?: unknown; dimensions?: string; compliance_check?: string;
 };
 
-const DEFAULT_NEGATIVE = "watermark, QR code, URL, phone number, competitor logo, fake award, star rating, customer review screenshot, pricing, discount badge, blur, low resolution, deformed product, extra products, distorted proportions, em dash";
+const DEFAULT_NEGATIVE = "watermark, QR code, URL, phone number, email, competitor logo, fake award, star rating, customer review screenshot, pricing, discount badge, blur, low resolution, deformed product, extra products, distorted proportions, em dash";
+
+function parseDims(d: string | undefined): { w: number; h: number } {
+  const m = (d ?? "2000x2000").match(/(\d+)\s*x\s*(\d+)/i);
+  return { w: m ? Number(m[1]) : 2000, h: m ? Number(m[2]) : 2000 };
+}
 
 async function transition(sku_id: string, to_state: string, current_stage: string, metadata: Record<string, unknown> = {}) {
   const { data: prev } = await supa.from("skus").select("status").eq("id", sku_id).single();
@@ -44,10 +48,10 @@ async function genOneSlot(args: { sku_id: string; slot: Slot; prompts: PromptIte
   await mkdir(dir, { recursive: true });
 
   const p = prompts.find((x) => x.slot === slot);
-  const productHint = productTitle ? ` Product: "${productTitle}".` : "";
-  // Master prompt supplies a full generation_prompt; fall back to legacy scene field.
-  const basePrompt = p?.generation_prompt || p?.scene || `Premium e-commerce gallery image for slot "${slot}".${productHint} Square 2000x2000.`;
-  const prompt = `${basePrompt}${p?.generation_prompt ? "" : productHint} sRGB, 2000x2000.`;
+  const productHint = productTitle && !p?.generation_prompt ? ` Product: "${productTitle}".` : "";
+  const { w, h } = parseDims(p?.dimensions);
+  const base = p?.generation_prompt || `Premium Amazon e-commerce image for slot "${slot}".${productHint}`;
+  const prompt = `${base} Target canvas ${w}x${h}, sRGB, photorealistic.`;
   const negative = [p?.negative_prompt, DEFAULT_NEGATIVE].filter(Boolean).join(", ");
 
   let model = "gemini-2.5-flash-image";
@@ -55,7 +59,7 @@ async function genOneSlot(args: { sku_id: string; slot: Slot; prompts: PromptIte
   let fallback_reason: string | null = null;
 
   try {
-    const refForSlot = REF_SLOTS.has(slot) ? productImage : null;
+    const refForSlot = NO_REF.has(slot) ? null : productImage;
     const out = await bananaGenerate(prompt, refForSlot, negative);
     if (out?.data) {
       const buf = Buffer.from(out.data, "base64");
@@ -77,7 +81,7 @@ async function genOneSlot(args: { sku_id: string; slot: Slot; prompts: PromptIte
     await supa.from("audit_results").delete().in("image_id", ids);
     await supa.from("generated_images").delete().in("id", ids);
   }
-  await supa.from("generated_images").insert({ sku_id, slot, model, prompt, file_path, width: 2000, height: 2000, fallback_reason });
+  await supa.from("generated_images").insert({ sku_id, slot, model, prompt, file_path, width: w, height: h, fallback_reason });
 }
 
 const w = new Worker(
@@ -113,6 +117,6 @@ const w = new Worker(
   { connection: conn, concurrency: Number(process.env.GENERATE_CONCURRENCY ?? 2) }
 );
 
-w.on("ready", () => console.log("[generate-worker] ready — OmniEcom Master 8-slot"));
+w.on("ready", () => console.log("[generate-worker] ready — Image Generator v2.0, 15 slots"));
 w.on("failed", (job, err) => console.error(`[generate] ${job?.id} failed:`, err.message));
 process.on("SIGTERM", async () => { await w.close(); await conn.quit(); process.exit(0); });
