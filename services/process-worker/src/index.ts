@@ -36,13 +36,20 @@ const w = new Worker(
     const model = process.env.CLAUDE_DEFAULT_MODEL || "claude-sonnet-4-6";
     const res = await anthropic.messages.create({
       model,
-      max_tokens: 2048,
+      max_tokens: 8192,
       system: SYSTEM_PROMPT,
       messages: [{ role: "user", content: userMessage }]
     });
     const text = res.content.map((c) => (c.type === "text" ? c.text : "")).join("").trim();
     let copy: unknown = null;
-    try { copy = JSON.parse(text.replace(/^```json\s*|\s*```$/g, "")); } catch { copy = { raw: text }; }
+    try {
+      copy = JSON.parse(text);
+    } catch {
+      const fenced = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
+      const candidate = fenced ? fenced[1]! : text.replace(/^[^{]*/, "").replace(/[^}]*$/, "");
+      try { copy = JSON.parse(candidate); } catch { copy = { raw: text }; }
+    }
+    if (res.stop_reason === "max_tokens") console.warn(`[process] ${sku_id} hit max_tokens — JSON may be truncated`);
 
     const imagePrompts = (copy as { image_prompts?: unknown })?.image_prompts ?? [];
     await supa.from("ai_outputs").insert({
