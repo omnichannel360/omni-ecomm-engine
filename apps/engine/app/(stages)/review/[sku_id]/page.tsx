@@ -11,7 +11,7 @@ type Audit = { image_id: string; check_name: string; passed: boolean; score: num
 type Approval = { token: string; decision: string | null; expires_at: string };
 type PromptItem = { slot?: string; scene?: string; alt_text?: string; palette_hint?: string; negative_prompt?: string };
 
-const SLOT_ORDER = ["hero", "lifestyle_1", "lifestyle_2", "lifestyle_3", "feature_infographic", "trust_slide"] as const;
+const SLOT_ORDER = ["hero", "customer_problem", "product_solution", "use_cases", "ease_of_use", "technical_features", "dimensions", "brand_trust"] as const;
 
 export default async function ReviewSkuPage({ params }: { params: Promise<{ sku_id: string }> }) {
   const { sku_id } = await params;

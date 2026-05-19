@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { supa } from "@/lib/supabase";
 import { q } from "@/lib/queue";
 
-const SLOTS = ["hero", "lifestyle_1", "lifestyle_2", "lifestyle_3", "feature_infographic", "trust_slide"] as const;
+const SLOTS = ["hero", "customer_problem", "product_solution", "use_cases", "ease_of_use", "technical_features", "dimensions", "brand_trust"] as const;
 type Slot = typeof SLOTS[number];
 
 export async function sendToClient(formData: FormData) {

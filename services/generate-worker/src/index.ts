@@ -12,8 +12,17 @@ const supa = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVIC
 });
 const auditQueue = new Queue("audit", { connection: conn });
 
-const SLOTS = ["hero", "lifestyle_1", "lifestyle_2", "lifestyle_3", "feature_infographic", "trust_slide"] as const;
+// Gallery Flow — 8 semantic slots
+const SLOTS = [
+  "hero", "customer_problem", "product_solution", "use_cases",
+  "ease_of_use", "technical_features", "dimensions", "brand_trust"
+] as const;
 type Slot = typeof SLOTS[number];
+
+// Slots that benefit from the real product photo as image-to-image reference.
+// Graphic/diagram slots are generated text-to-image (cleaner callouts).
+const REF_SLOTS = new Set<Slot>(["hero", "customer_problem", "product_solution", "use_cases", "ease_of_use"]);
+
 const IMAGES_DIR = process.env.IMAGES_DIR || "/data/images";
 
 type PromptItem = { slot?: string; scene?: string; alt_text?: string; palette_hint?: string; negative_prompt?: string };
@@ -32,8 +41,8 @@ async function genOneSlot(args: { sku_id: string; slot: Slot; prompts: PromptIte
   const p = prompts.find((x) => x.slot === slot);
   const productHint = productTitle ? ` Product: "${productTitle}".` : "";
   const prompt = p?.scene
-    ? `${p.scene}.${productHint}${headerHint} Square 2000x2000, photo-real, brand-safe, high contrast, e-commerce hero quality, clean background.`
-    : `Premium e-commerce product image for slot "${slot}".${productHint} Square 2000x2000.`;
+    ? `${p.scene}.${productHint}${headerHint} Square 2000x2000, photo-real, brand-safe, high contrast, e-commerce gallery quality.`
+    : `Premium e-commerce gallery image for slot "${slot}".${productHint} Square 2000x2000.`;
   const negative = p?.negative_prompt ?? null;
 
   let model = "gemini-2.5-flash-image";
@@ -41,7 +50,7 @@ async function genOneSlot(args: { sku_id: string; slot: Slot; prompts: PromptIte
   let fallback_reason: string | null = null;
 
   try {
-    const refForSlot = (slot === "feature_infographic" || slot === "trust_slide") ? null : productImage;
+    const refForSlot = REF_SLOTS.has(slot) ? productImage : null;
     const out = await bananaGenerate(prompt, refForSlot, negative);
     if (out?.data) {
       const buf = Buffer.from(out.data, "base64");
@@ -57,7 +66,6 @@ async function genOneSlot(args: { sku_id: string; slot: Slot; prompts: PromptIte
     model = "stub";
   }
 
-  // wipe prior row + audits for this slot, insert fresh
   const { data: existing } = await supa.from("generated_images").select("id").eq("sku_id", sku_id).eq("slot", slot);
   const ids = (existing ?? []).map((r: { id: string }) => r.id);
   if (ids.length) {
@@ -84,27 +92,24 @@ const w = new Worker(
     const headerHint = copy?.headers?.[0] ? ` Brand headline context: "${copy.headers[0]}".` : "";
 
     if (slot && SLOTS.includes(slot)) {
-      // single-slot regenerate — leave other slots untouched
       await genOneSlot({ sku_id, slot, prompts, productImage, productTitle, headerHint });
-      // re-trigger audit for this SKU
       await transition(sku_id, "AUDITING", "audit", { single_slot: slot });
       await auditQueue.add("audit", { sku_id });
       return;
     }
 
-    // full regenerate — wipe folder
     for (const s of SLOTS) {
       try { await unlink(join(IMAGES_DIR, sku_id, `${s}.png`)); } catch {}
     }
     for (const s of SLOTS) {
       await genOneSlot({ sku_id, slot: s, prompts, productImage, productTitle, headerHint });
     }
-    await transition(sku_id, "AUDITING", "audit");
+    await transition(sku_id, "AUDITING", "audit", { slots: SLOTS.length });
     await auditQueue.add("audit", { sku_id });
   },
   { connection: conn, concurrency: Number(process.env.GENERATE_CONCURRENCY ?? 2) }
 );
 
-w.on("ready", () => console.log("[generate-worker] ready"));
+w.on("ready", () => console.log("[generate-worker] ready — Gallery Flow 8-slot"));
 w.on("failed", (job, err) => console.error(`[generate] ${job?.id} failed:`, err.message));
 process.on("SIGTERM", async () => { await w.close(); await conn.quit(); process.exit(0); });
